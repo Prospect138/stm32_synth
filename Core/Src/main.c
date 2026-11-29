@@ -40,7 +40,6 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
-
 TIM_HandleTypeDef htim2;
 
 /* USER CODE BEGIN PV */
@@ -77,52 +76,7 @@ static void MX_TIM2_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-/*
-static uint8_t WaveSine(uint32_t phase) {return (uint8_t)sin_arr[phase >> 24];}
-static uint8_t WaveSquare(uint32_t phase) {return (uint8_t)((phase >> 24) > 127 ? 1 : 0);}
 
-typedef uint8_t (*fn)(uint32_t phase);
-static fn CurType = WaveSine;
-
-typedef struct
-{
-  uint8_t freq;
-  bool is_pressed;
-} Voice;
-
-static uint32_t ScanKey()
-{
-	uint32_t mask = 0;
-	for (int c = 0; c < 4; c++)
-	{
-		for (int i = 0; i < 4; i++)
-		{
-			HAL_GPIO_WritePin(pin_cols[i].port, pin_cols[i].pin, c == i ? GPIO_PIN_SET : GPIO_PIN_RESET);
-		}
-		for (int r = 0; r < 6; r++)
-		{
-			if (HAL_GPIO_ReadPin(pin_rows[r].port, pin_rows[r].pin) == GPIO_PIN_SET)
-				mask |= (1U << (6 * c + r));
-		}
-	}
-	for (int i = 0; i < 4; i++)
-	        HAL_GPIO_WritePin(pin_cols[i].port, pin_cols[i].pin, GPIO_PIN_RESET);
-	return mask;
-}
-
-void TIM2_IRQHandler(void)
-{
-  HAL_TIM_IRQHandler(&htim2);
-  phase += step;
-  TIM2->CCR4 = sin_arr[phase >> 24];
-  //__HAL_TIM_CLEAR_FLAG(&htim2, TIM_FLAG_UPDATE);
-}
-
-static void CalculateStep(const float freq)
-{
-  step = (uint32_t)(4294967296ULL / 35156 * freq);
-}
-*/
 /* USER CODE END 0 */
 
 /**
@@ -148,7 +102,7 @@ int main(void)
   led.Mode = GPIO_MODE_OUTPUT_PP;
   led.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOC, &led);
-  for (int i = 0; i < 10; i++)
+  for (int i = 0; i < 11; i++)
   {
     HAL_GPIO_TogglePin(GPIOC, led.Pin);
     HAL_Delay(100);
@@ -166,10 +120,15 @@ int main(void)
   MX_GPIO_Init();
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
+
   SynthInit();
+  TestSequenceInit();
   __HAL_TIM_ENABLE_IT(&htim2, TIM_IT_UPDATE);
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_4);
   static uint32_t prev = 0;
+  static uint32_t diff = 100; //ms
+  static uint32_t rec = 0, start = 0;
+  static uint8_t prev_state_rec, prev_state_start;
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -180,9 +139,30 @@ int main(void)
 	uint32_t ch = current_mask ^ prev;
     for (int8_t i = 0; i < 24; i++)
     {
-      if (ch >> i & 1U) current_mask >> i & 1U ? KeyPress(i) : KeyUp(i);
+      if (ch >> i & 1U) current_mask >> i & 1U ? KeyPress(i, voices) : KeyUp(i, voices);
     }
+
     prev = current_mask;
+    uint32_t now = HAL_GetTick();
+
+    if (states.change_wave) { NextWaveType(); states.change_wave = false; }
+    if (states.octave_up) { OctaveUp(); states.octave_up = false; }
+    if (states.octave_down) { OctaveDown(); states.octave_down = false; }
+    uint8_t state_rec = HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_7) == GPIO_PIN_SET;
+    uint8_t state_start = HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_8) == GPIO_PIN_SET;
+
+    if (state_rec && !prev_state_rec && now - rec > diff)
+    {
+      SequencerRec();
+      rec = now;
+    }
+    if (state_start && !prev_state_start && now - start > diff)
+    {
+      SequencerStartStop();
+      start = now;
+    }
+    prev_state_rec = state_rec;
+    prev_state_start = state_start;
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -324,18 +304,45 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /*Configure GPIO pins : PB0 PB1 PB12 PB13
-                           PB14 PB15 */
+                           PB14 PB15 rec_Pin start_stop_Pin */
   GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_12|GPIO_PIN_13
-                          |GPIO_PIN_14|GPIO_PIN_15;
+                          |GPIO_PIN_14|GPIO_PIN_15|rec_Pin|start_stop_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : change_wave_Pin octave_up_Pin octave_down_Pin */
+  GPIO_InitStruct.Pin = change_wave_Pin|octave_up_Pin|octave_down_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
+  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+  /* EXTI interrupt init*/
+  HAL_NVIC_SetPriority(EXTI9_5_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(EXTI9_5_IRQn);
+
+  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
 
 /* USER CODE BEGIN MX_GPIO_Init_2 */
 /* USER CODE END MX_GPIO_Init_2 */
 }
 
 /* USER CODE BEGIN 4 */
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  static uint32_t time = 0;
+  uint32_t now = HAL_GetTick();
+  if (now - time > 30)
+  {
+    if (GPIO_Pin == GPIO_PIN_8) states.change_wave = true;
+    if (GPIO_Pin == GPIO_PIN_9) states.octave_up = true;
+    if (GPIO_Pin == GPIO_PIN_10) states.octave_down = true;
+    //if (GPIO_Pin == GPIO_PIN_11) states.rec = true;
+    //if (GPIO_Pin == GPIO_PIN_12) states.start_stop = true;
+    time = now;
+  }
+}
 /* USER CODE END 4 */
 
 /**

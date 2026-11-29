@@ -185,6 +185,11 @@ void SysTick_Handler(void)
 {
   /* USER CODE BEGIN SysTick_IRQn 0 */
   scan_mask = ScanKey();
+  if (sequencer.current_tick > sequencer.systicks_per_step)
+  {
+    SequencerAddStep();
+  }
+  sequencer.current_tick++;
   /* USER CODE END SysTick_IRQn 0 */
   HAL_IncTick();
   /* USER CODE BEGIN SysTick_IRQn 1 */
@@ -198,6 +203,20 @@ void SysTick_Handler(void)
 /* For the available peripheral interrupt handler names,                      */
 /* please refer to the startup file (startup_stm32f1xx.s).                    */
 /******************************************************************************/
+
+/**
+  * @brief This function handles EXTI line[9:5] interrupts.
+  */
+void EXTI9_5_IRQHandler(void)
+{
+  /* USER CODE BEGIN EXTI9_5_IRQn 0 */
+  /* USER CODE END EXTI9_5_IRQn 0 */
+  HAL_GPIO_EXTI_IRQHandler(change_wave_Pin);
+  HAL_GPIO_EXTI_IRQHandler(octave_up_Pin);
+  /* USER CODE BEGIN EXTI9_5_IRQn 1 */
+
+  /* USER CODE END EXTI9_5_IRQn 1 */
+}
 
 /**
   * @brief This function handles TIM2 global interrupt.
@@ -216,12 +235,38 @@ void TIM2_IRQHandler(void)
 	volatile Voice *voice = &voices[i];
 	if (voice->key == -1) continue;
 	voice->phase += voice->angle;
-    dac_value += CurType(voice->phase);
+    dac_value += wave_type(voice->phase);
+  }
+  if (sequencer.is_play)
+  {
+	for (int i = 0; i < VOICE_COUNT; i++)
+	{
+	  volatile Voice *voice = &seq_voices[i];
+	  if (voice->key != -1)
+	  {
+	    voice->phase += voice->angle;
+        dac_value += wave_type(voice->phase);
+	  }
+	}
   }
   //TIM2->CCR4 = sin_arr[phase >> 24];
   TIM2->CCR4 = dac_value;
   //__HAL_TIM_CLEAR_FLAG(&htim2, TIM_FLAG_UPDATE);
   /* USER CODE END TIM2_IRQn 1 */
+}
+
+/**
+  * @brief This function handles EXTI line[15:10] interrupts.
+  */
+void EXTI15_10_IRQHandler(void)
+{
+  /* USER CODE BEGIN EXTI15_10_IRQn 0 */
+
+  /* USER CODE END EXTI15_10_IRQn 0 */
+  HAL_GPIO_EXTI_IRQHandler(octave_down_Pin);
+  /* USER CODE BEGIN EXTI15_10_IRQn 1 */
+
+  /* USER CODE END EXTI15_10_IRQn 1 */
 }
 
 /* USER CODE BEGIN 1 */
