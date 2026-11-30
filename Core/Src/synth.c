@@ -1,5 +1,6 @@
 #include "synth.h"
 #include "helper.h"
+#include "max7219.h"
 
 uint8_t sin_arr[SIN_SIZE];
 volatile uint32_t scan_mask;
@@ -54,6 +55,7 @@ void SynthInit(void)
 
   SetBPM(120);
 
+  sequencer.last_tap = 0;
   sequencer.current_step = 1;
   sequencer.current_tick = 0;
   sequencer.is_rec = false;
@@ -73,9 +75,6 @@ void TestSequenceInit(void)
   for (int i = 0; i < 16; i++)
   {
 	test_sequence[i] = KeyToMask(notes[i]);
-    //test_sequence[i].phase = 0;
-    //test_sequence[i].key = notes[i];
-    //test_sequence[i].angle = CalculateStep(freqs[notes[i]]);
   }
   memcpy(sequencer.sequence, test_sequence, sizeof(test_sequence));
 }
@@ -154,6 +153,14 @@ void SetBPM(uint16_t bpm)
   sequencer.systicks_per_step = 15000u / bpm;
 }
 
+void SetTap(uint32_t tick)
+{
+  if (sequencer.last_tap == 0) { sequencer.last_tap = tick; return; }
+  sequencer.systicks_per_step = (tick - sequencer.last_tap) / 4;
+  sequencer.last_tap = tick;
+  SetBPM(15000u / sequencer.systicks_per_step);
+}
+
 void SequencerAddStep(void)
 {
   if (sequencer.is_rec)
@@ -175,6 +182,7 @@ void SequencerAddStep(void)
 	sequencer.current_notes = mask;
   }
   if (!sequencer.is_rec) HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
+  if (sequencer.current_step % 2 == 0) MaxSetStep(sequencer.current_step);
 }
 
 void SequencerRec(void)
@@ -195,4 +203,12 @@ void SequencerStartStop(void)
 {
   if (sequencer.is_play) sequencer.is_play = false;
   else if (!sequencer.is_play) sequencer.is_play = true;
+}
+
+void SequencerDeleteSequence(void)
+{
+  for (int i = 0; i < 16; i++)
+  {
+    sequencer.sequence[i] = 0;
+  }
 }

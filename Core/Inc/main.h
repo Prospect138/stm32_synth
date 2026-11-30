@@ -58,6 +58,10 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define tap_Pin GPIO_PIN_1
+#define tap_GPIO_Port GPIOA
+#define delete_sequence_Pin GPIO_PIN_2
+#define delete_sequence_GPIO_Port GPIOA
 #define change_wave_Pin GPIO_PIN_8
 #define change_wave_GPIO_Port GPIOA
 #define change_wave_EXTI_IRQn EXTI9_5_IRQn
@@ -67,10 +71,16 @@ void Error_Handler(void);
 #define octave_down_Pin GPIO_PIN_10
 #define octave_down_GPIO_Port GPIOA
 #define octave_down_EXTI_IRQn EXTI15_10_IRQn
+#define max_din_Pin GPIO_PIN_5
+#define max_din_GPIO_Port GPIOB
+#define max_clk_Pin GPIO_PIN_6
+#define max_clk_GPIO_Port GPIOB
 #define rec_Pin GPIO_PIN_7
 #define rec_GPIO_Port GPIOB
 #define start_stop_Pin GPIO_PIN_8
 #define start_stop_GPIO_Port GPIOB
+#define max_cs_Pin GPIO_PIN_9
+#define max_cs_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 

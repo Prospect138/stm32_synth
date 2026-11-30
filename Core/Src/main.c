@@ -22,6 +22,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "synth.h"
+#include "max7219.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -127,8 +128,13 @@ int main(void)
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_4);
   static uint32_t prev = 0;
   static uint32_t diff = 100; //ms
-  static uint32_t rec = 0, start = 0;
-  static uint8_t prev_state_rec, prev_state_start;
+  static uint32_t rec = 0, start = 0, delete = 0;
+  static uint8_t prev_state_rec, prev_state_start, prev_state_delete;
+
+  MaxInit();
+  MaxClear();
+  //MaxSend(0x01, (1 << 7));
+  //HAL_Delay(10000);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -148,8 +154,10 @@ int main(void)
     if (states.change_wave) { NextWaveType(); states.change_wave = false; }
     if (states.octave_up) { OctaveUp(); states.octave_up = false; }
     if (states.octave_down) { OctaveDown(); states.octave_down = false; }
+    if (states.tap_tempo) { SetTap(now); states.tap_tempo = false; }
     uint8_t state_rec = HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_7) == GPIO_PIN_SET;
     uint8_t state_start = HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_8) == GPIO_PIN_SET;
+    uint8_t state_delete = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_2) == GPIO_PIN_SET;
 
     if (state_rec && !prev_state_rec && now - rec > diff)
     {
@@ -161,8 +169,14 @@ int main(void)
       SequencerStartStop();
       start = now;
     }
+    if (state_delete && !prev_state_delete && now - delete > diff)
+    {
+      SequencerDeleteSequence();
+      delete = now;
+    }
     prev_state_rec = state_rec;
     prev_state_start = state_start;
+    prev_state_delete = state_delete;
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -296,6 +310,24 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4|GPIO_PIN_5|GPIO_PIN_6|GPIO_PIN_7, GPIO_PIN_SET);
 
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, max_din_Pin|max_clk_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(max_cs_GPIO_Port, max_cs_Pin, GPIO_PIN_SET);
+
+  /*Configure GPIO pins : tap_Pin change_wave_Pin octave_up_Pin octave_down_Pin */
+  GPIO_InitStruct.Pin = tap_Pin|change_wave_Pin|octave_up_Pin|octave_down_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
+  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : delete_sequence_Pin */
+  GPIO_InitStruct.Pin = delete_sequence_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+  HAL_GPIO_Init(delete_sequence_GPIO_Port, &GPIO_InitStruct);
+
   /*Configure GPIO pins : PA4 PA5 PA6 PA7 */
   GPIO_InitStruct.Pin = GPIO_PIN_4|GPIO_PIN_5|GPIO_PIN_6|GPIO_PIN_7;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
@@ -311,11 +343,12 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : change_wave_Pin octave_up_Pin octave_down_Pin */
-  GPIO_InitStruct.Pin = change_wave_Pin|octave_up_Pin|octave_down_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
-  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
-  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+  /*Configure GPIO pins : max_din_Pin max_clk_Pin max_cs_Pin */
+  GPIO_InitStruct.Pin = max_din_Pin|max_clk_Pin|max_cs_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /* EXTI interrupt init*/
   HAL_NVIC_SetPriority(EXTI9_5_IRQn, 5, 0);
@@ -325,6 +358,8 @@ static void MX_GPIO_Init(void)
   HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
 
 /* USER CODE BEGIN MX_GPIO_Init_2 */
+  HAL_NVIC_SetPriority(EXTI1_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(EXTI1_IRQn);
 /* USER CODE END MX_GPIO_Init_2 */
 }
 
@@ -338,6 +373,8 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
     if (GPIO_Pin == GPIO_PIN_8) states.change_wave = true;
     if (GPIO_Pin == GPIO_PIN_9) states.octave_up = true;
     if (GPIO_Pin == GPIO_PIN_10) states.octave_down = true;
+    if (GPIO_Pin == GPIO_PIN_1) states.tap_tempo = true;
+
     //if (GPIO_Pin == GPIO_PIN_11) states.rec = true;
     //if (GPIO_Pin == GPIO_PIN_12) states.start_stop = true;
     time = now;

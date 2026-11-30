@@ -3,9 +3,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
 #include <stdint.h>
 
 uint32_t KeyToMask(uint8_t key);
+
+uint8_t MaxReverseCoordinate(uint8_t);
 
 #ifdef __cplusplus
 }

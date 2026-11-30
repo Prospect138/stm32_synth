@@ -35,6 +35,7 @@ typedef struct
 typedef struct
 {
   uint16_t bpm;
+  uint32_t last_tap;
   uint32_t systicks_per_step;
 
   uint32_t current_tick;
@@ -53,6 +54,7 @@ typedef struct
   bool octave_down;
   bool rec;
   bool start_stop;
+  bool tap_tempo;
 } States;
 
 // -----DATA-----
@@ -80,9 +82,11 @@ void NextWaveType(void);
 void OctaveUp(void);
 void OctaveDown(void);
 void SetBPM(uint16_t bpm);
+void SetTap(uint32_t tick);
 void SequencerAddStep(void);
 void SequencerRec(void);
 void SequencerStartStop(void);
+void SequencerDeleteSequence(void);
 
 #ifdef __cplusplus
 }
