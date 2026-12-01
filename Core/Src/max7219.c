@@ -38,8 +38,23 @@ void MaxSend(uint8_t addr, uint8_t data)
 
 void MaxClear(void)
 {
-  /* 0x00 — No-Op, поэтому строки идут с 0x01 по 0x08 */
   for (uint8_t i = 1; i < 9; i++)
+  {
+    MaxSend(i, 0);
+  }
+}
+
+void MaxClearField(void)
+{
+  for (uint8_t i = 3; i < 9; i++)
+  {
+    MaxSend(i, 0);
+  }
+}
+
+void MaxClearSequencer(void)
+{
+  for (uint8_t i = 1; i < 3; i++)
   {
     MaxSend(i, 0);
   }
@@ -75,8 +90,16 @@ void MaxInit(void)
 
 void MaxSetStep(uint8_t step)
 {
-  //if (step < 0 || step > 15) return;
-  MaxSend(STEP_LINE, 0x00);
-  uint8_t data = (0b00000001 << (step / 2));
-  MaxSend(STEP_LINE, data);
+  if (step > 15) step = 15;
+  MaxClearSequencer();
+  MaxSend(STEP_LINE + (step & 1), 0b00000001 << (step >> 1));
+}
+
+void MaxDrawWriteMode(void)
+{
+  MaxClearField();
+  MaxSend(0x07, 0b00011000);
+  MaxSend(0x06, 0b00111100);
+  MaxSend(0x05, 0b00111100);
+  MaxSend(0x04, 0b00011000);
 }

@@ -1,4 +1,5 @@
 #include "synth.h"
+#include "main.h"
 #include "helper.h"
 #include "max7219.h"
 
@@ -60,6 +61,10 @@ void SynthInit(void)
   sequencer.current_tick = 0;
   sequencer.is_rec = false;
   sequencer.is_play = false;
+  sequencer.is_write = false;
+
+  sequencer.ready = false;
+  sequencer.display_dirty = false;
 
   states.change_wave = false;
   states.octave_up = false;
@@ -182,7 +187,8 @@ void SequencerAddStep(void)
 	sequencer.current_notes = mask;
   }
   if (!sequencer.is_rec) HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
-  if (sequencer.current_step % 2 == 0) MaxSetStep(sequencer.current_step);
+  /* MAX7219 трогаем только из главного цикла, не из прерывания */
+  sequencer.display_dirty = true;
 }
 
 void SequencerRec(void)
@@ -195,6 +201,7 @@ void SequencerRec(void)
   {
 	sequencer.is_rec = true;
 	sequencer.is_play = true;
+	sequencer.is_write = false;
   }
   //if (sequencer.is_rec) HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);
 }
@@ -202,7 +209,7 @@ void SequencerRec(void)
 void SequencerStartStop(void)
 {
   if (sequencer.is_play) sequencer.is_play = false;
-  else if (!sequencer.is_play) sequencer.is_play = true;
+  else if (!sequencer.is_play) { sequencer.is_write = false; sequencer.is_play = true; }
 }
 
 void SequencerDeleteSequence(void)
@@ -211,4 +218,53 @@ void SequencerDeleteSequence(void)
   {
     sequencer.sequence[i] = 0;
   }
+  scan_mask = 0u;
+}
+
+void SequencerWriteMode(void)
+{
+  sequencer.is_write = true;
+  sequencer.is_rec = false;
+  sequencer.is_play = false;
+  SequencerDeleteSequence();
+  sequencer.current_step = 0;
+  sequencer.current_notes = 0;
+  for (int i = 0; i < VOICE_COUNT; i++)
+  {
+    seq_voices[i].key = -1;
+    seq_voices[i].phase = 0;
+    seq_voices[i].angle = 0;
+  }
+  MaxClear();
+  MaxSend(0x02, 0b00000001);
+  MaxDrawWriteMode();
+  uint32_t prev = scan_mask;
+  while (sequencer.current_step < 16 && sequencer.is_write)
+  {
+	if (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_2) == GPIO_PIN_SET) break;
+    uint32_t current_mask = scan_mask;
+    uint32_t ch = current_mask ^ prev;
+    prev = current_mask;
+    if (ch != 0U && current_mask != 0U)
+    {
+      sequencer.sequence[sequencer.current_step] = current_mask;
+      sequencer.current_step++;
+      MaxSetStep(sequencer.current_step);
+      for (int i = 0; i < 24; i++)
+      {
+        current_mask >> i & 1U ? KeyPress(i, voices) : KeyUp(i, voices);
+      }
+      HAL_Delay(80);
+    }
+    else
+    {
+      HAL_Delay(20);
+    }
+  }
+  scan_mask = 0u;
+  sequencer.is_write = false;
+  sequencer.current_step = 0;
+  sequencer.display_dirty = false;
+  MaxClear();
+  return;
 }

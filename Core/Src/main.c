@@ -44,27 +44,6 @@
 TIM_HandleTypeDef htim2;
 
 /* USER CODE BEGIN PV */
-/*
-uint8_t sin_arr[SIN_SIZE];
-uint32_t step;
-uint32_t phase = 0;
-DACVal_t freqs[24] = {261.63f, 277.18f, 293.66f, 311.13f, 329.63f, 349.23f,
-		 	          369.99f, 392.00f, 415.30f, 440.00f, 466.16f, 493.88f,
-					  523.25f, 554.37f, 587.33f, 622.25f, 659.26f, 698.46f,
-					  739.99f, 783.99f, 830.61f, 880.00f, 932.22f, 987.77f};
-
-typedef struct
-{
-	GPIO_TypeDef* port;
-	uint16_t pin;
-} GPIO_t;
-
-GPIO_t pin_cols[4] = {{GPIOA, GPIO_PIN_4}, {GPIOA, GPIO_PIN_5}, {GPIOA, GPIO_PIN_6}, {GPIOA, GPIO_PIN_7}};
-GPIO_t pin_rows[6] = {{GPIOB, GPIO_PIN_0}, {GPIOB, GPIO_PIN_1},
-		              {GPIOB, GPIO_PIN_12}, {GPIOB, GPIO_PIN_13},
-					  {GPIOB, GPIO_PIN_14}, {GPIOB, GPIO_PIN_15}};
-*/
-
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -128,11 +107,13 @@ int main(void)
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_4);
   static uint32_t prev = 0;
   static uint32_t diff = 100; //ms
-  static uint32_t rec = 0, start = 0, delete = 0;
-  static uint8_t prev_state_rec, prev_state_start, prev_state_delete;
+  static uint32_t hold_diff = 2000; //ms
+  static uint32_t rec = 0, start = 0, delete = 0, rec_since = 0;
+  static uint8_t prev_state_rec, prev_state_start, prev_state_delete, rec_long_done;
 
   MaxInit();
   MaxClear();
+  sequencer.ready = true;
   //MaxSend(0x01, (1 << 7));
   //HAL_Delay(10000);
   /* USER CODE END 2 */
@@ -151,6 +132,12 @@ int main(void)
     prev = current_mask;
     uint32_t now = HAL_GetTick();
 
+    if (sequencer.display_dirty)
+    {
+      sequencer.display_dirty = false;
+      MaxSetStep(sequencer.current_step);
+    }
+
     if (states.change_wave) { NextWaveType(); states.change_wave = false; }
     if (states.octave_up) { OctaveUp(); states.octave_up = false; }
     if (states.octave_down) { OctaveDown(); states.octave_down = false; }
@@ -159,10 +146,28 @@ int main(void)
     uint8_t state_start = HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_8) == GPIO_PIN_SET;
     uint8_t state_delete = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_2) == GPIO_PIN_SET;
 
-    if (state_rec && !prev_state_rec && now - rec > diff)
+    /* REC: короткое нажатие — запись вкл/выкл,
+       удержание >= 2 с — режим записи (стереть и писать заново) */
+    if (state_rec && !prev_state_rec)
     {
-      SequencerRec();
+      rec_since = now;
+      rec_long_done = 0;
+      if (now - rec > diff)
+      {
+        SequencerRec();
+        rec = now;
+      }
+    }
+    if (state_rec && !rec_long_done && now - rec_since > hold_diff)
+    {
+      rec_long_done = 1;
+      SequencerWriteMode();
+      /* после выхода перечитываем кнопки, чтобы не поймать ложные фронты */
+      now = HAL_GetTick();
       rec = now;
+      state_rec    = HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_7) == GPIO_PIN_SET;
+      state_start  = HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_8) == GPIO_PIN_SET;
+      state_delete = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_2) == GPIO_PIN_SET;
     }
     if (state_start && !prev_state_start && now - start > diff)
     {

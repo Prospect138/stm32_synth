@@ -39,12 +39,16 @@ typedef struct
   uint32_t systicks_per_step;
 
   uint32_t current_tick;
-  uint8_t current_step;
+  volatile uint8_t current_step;
   uint32_t sequence[16];
   uint32_t current_notes;
 
   bool is_rec;
   bool is_play;
+  bool is_write;
+
+  volatile bool ready;
+  volatile bool display_dirty;
 } Sequencer;
 
 typedef struct
@@ -87,6 +91,7 @@ void SequencerAddStep(void);
 void SequencerRec(void);
 void SequencerStartStop(void);
 void SequencerDeleteSequence(void);
+void SequencerWriteMode(void);
 
 #ifdef __cplusplus
 }

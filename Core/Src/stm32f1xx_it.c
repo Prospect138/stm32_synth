@@ -185,11 +185,14 @@ void SysTick_Handler(void)
 {
   /* USER CODE BEGIN SysTick_IRQn 0 */
   scan_mask = ScanKey();
-  if (sequencer.current_tick > sequencer.systicks_per_step)
+  if (sequencer.ready && !sequencer.is_write)
   {
-    SequencerAddStep();
+    if (sequencer.current_tick > sequencer.systicks_per_step)
+    {
+      SequencerAddStep();
+    }
+    sequencer.current_tick++;
   }
-  sequencer.current_tick++;
   /* USER CODE END SysTick_IRQn 0 */
   HAL_IncTick();
   /* USER CODE BEGIN SysTick_IRQn 1 */
